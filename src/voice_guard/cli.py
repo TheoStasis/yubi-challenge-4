@@ -23,7 +23,14 @@ from voice_guard.workload import (
 
 
 def _default_data_dir() -> Path:
-    return Path(__file__).resolve().parents[2] / "tests" / "data"
+    candidates = (
+        Path.cwd() / "tests" / "data",
+        Path(__file__).resolve().parents[2] / "tests" / "data",
+    )
+    for cand in candidates:
+        if cand.exists():
+            return cand
+    return candidates[0]
 
 
 def build_full_report(n_calls: int = 2000, data_dir: Path | None = None) -> dict[str, object]:

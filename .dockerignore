@@ -1,0 +1,9 @@
+.venv/
+.git/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+artifacts/
+docs/
+__pycache__/
+*.py[cod]

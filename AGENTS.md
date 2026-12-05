@@ -19,3 +19,12 @@
 - Plan first, code second. Never jump ahead to the next phase until the current phase's verification commands pass and the user approves.
 - Keep code modular, strongly typed (`pydantic`, type hints), and clean enough to defend line-by-line in a live platform engineering review.
 - Whenever a subtle bug, flawed assumption, or edge case occurs during implementation, log a 3-line note in `docs/ai-audit-notes.md` so it can be distilled into `SUBMISSION.md` Section 8.
+
+## Mandatory Self-Verification Gate (End of Every Phase)
+Before declaring ANY phase complete:
+1. Write unit and edge-case tests in `tests/` covering every new module and invariant introduced in that phase.
+2. Run `UV_OFFLINE=1 uv run ruff check src tests` and `UV_OFFLINE=1 uv run pytest -v` yourself, fixing any failures until 100% pass.
+3. End your response with a concise **Phase Verification Summary**:
+- Exact files created/modified
+- Exact `pytest` pass count and edge cases verified
+- One single copy-pasteable smoke command I can run in my Bash pane to verify it myself.
