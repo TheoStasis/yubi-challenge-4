@@ -101,12 +101,32 @@ _SMALL_NUM_WORDS: dict[str, float] = {
     "teen": 3.0,
     "three": 3.0,
     "char": 4.0,
+    "chaar": 4.0,
     "four": 4.0,
     "paanch": 5.0,
     "panch": 5.0,
     "five": 5.0,
+    "chhe": 6.0,
+    "che": 6.0,
+    "six": 6.0,
+    "saat": 7.0,
+    "seven": 7.0,
+    "aath": 8.0,
+    "eight": 8.0,
+    "nau": 9.0,
+    "nine": 9.0,
     "das": 10.0,
     "ten": 10.0,
+    "eleven": 11.0,
+    "twelve": 12.0,
+    "thirteen": 13.0,
+    "fourteen": 14.0,
+    "fifteen": 15.0,
+    "pandrah": 15.0,
+    "sixteen": 16.0,
+    "seventeen": 17.0,
+    "eighteen": 18.0,
+    "nineteen": 19.0,
     "bees": 20.0,
     "twenty": 20.0,
     "pachees": 25.0,
@@ -204,7 +224,8 @@ _SPACED_LETTERS_RE = re.compile(
 )
 _WHITESPACE_RE = re.compile(r"[ \t\r\n]+")
 _INDIAN_SCALE_RE = re.compile(
-    r"\b([a-z0-9]+(?:\.[0-9]+)?)\s+(lakh|lakhs|lac|lacs|hazaar|hazar|thousand)\b"
+    r"\b(?:([a-z]+)\s+)?([a-z0-9]+(?:\.[0-9]+)?)\s+"
+    r"(lakh|lakhs|lac|lacs|hazaar|hazar|thousand)\b"
 )
 _WAIVER_CUE = (
     r"(?:maaf|waive|waived|waiving|waiver|discount|off|concession|rebate|"
@@ -252,24 +273,41 @@ _DND_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\b(?:opt\s*-?\s*out|unsubscribe|do\s+not\s+disturb|no\s+more\s+calls)\b"),
 )
 
+_NON_DEBT_NUM_SUFFIX = (
+    r"(?!\s*(?:am|pm|th|st|nd|rd|jan|january|feb|february|mar|march|apr|april|"
+    r"may|jun|june|jul|july|aug|august|sep|september|oct|october|nov|november|"
+    r"dec|december|baje|days|day|hours|hour|minutes|minute|years|year|%|percent)\b)"
+)
+_AMOUNT_EXPR = (
+    r"(?:"
+    r"(?:rs\.?|inr|rupees|rupaye|₹)\s*\d[\d,]*(?:\.\d+)?"
+    r"|\d[\d,]*(?:\.\d+)?\s*(?:rs\.?|inr|rupees|rupaye|₹|lakh|lakhs|lac|lacs|hazaar|hazar|thousand)"
+    rf"|\b[1-9]\d{{2,}}(?:,\d{{2,3}})*(?:\.\d+)?{_NON_DEBT_NUM_SUFFIX}\b"
+    r"|(?:[a-z]+\s+){1,2}(?:hundred|thousand|hazaar|hazar|lakh|lakhs|lac|lacs)"
+    r"(?:\s+(?:rs\.?|inr|rupees|rupaye))?"
+    r")"
+)
+_DEBT_STATE_TERMS = (
+    r"(?:overdue|pending|outstanding|due|emi|installment|instalment|"
+    r"balance|principal|payable|kist|baaki|baki|udhaar|karz)"
+)
+_HI_OBLIGATION_VERBS = (
+    r"(?:baaki|baki|dena|dene|bharna|bharne|chukana|chukaana)\s+(?:hai|hain|hoga)"
+)
+
 _DEBT_DISCLOSURE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
-        r"\b(?:your|aapka|aapki)\s+(?:overdue|pending|outstanding|emi|installment|"
-        r"instalment|balance|due|kist|baaki|baki)(?:\s+\w+){0,3}\s+(?:amount\s+)?(?:is|hai)\b"
+        rf"\b(?:your|aapka|aapki)\s+{_DEBT_STATE_TERMS}(?:\s+\w+){{0,3}}\s+(?:amount\s+)?(?:is|hai)\b"
     ),
+    re.compile(rf"\b{_DEBT_STATE_TERMS}\b(?:\s+\S+){{0,4}}\s+{_AMOUNT_EXPR}"),
+    re.compile(rf"{_AMOUNT_EXPR}(?:\s+\S+){{0,4}}\s+(?:{_DEBT_STATE_TERMS}|{_HI_OBLIGATION_VERBS})\b"),
     re.compile(
-        r"\b(?:overdue|pending|outstanding|due|emi|installment|instalment|balance|"
-        r"principal|kist|baaki|baki)\b(?:\s+\S+){0,4}\s+"
-        r"(?:rs\.?|inr|rupees|rupaye|₹|\d[\d,]*|lakh|lakhs|hazaar|hazar|thousand)\b"
-    ),
-    re.compile(
-        r"(?:rs\.?|inr|rupees|rupaye|₹)\s*\d[\d,]*(?:\s+\S+){0,4}\s+"
-        r"(?:overdue|pending|due|emi|installment|instalment|balance|baaki|baki)\b"
+        rf"\b(?:you|aap|aapko)\s+(?:owe|owes|owing)\b(?:\s+\S+){{0,4}}\s+{_AMOUNT_EXPR}"
     ),
 )
 _DEBT_KEYWORD_RE = re.compile(
     r"\b(?:overdue|pending|outstanding|due|emi|installment|instalment|"
-    r"balance|principal|kist|baaki|baki)\b"
+    r"balance|principal|payable|kist|baaki|baki|udhaar|karz|owe|owes|owing)\b"
 )
 
 _FOLLOWUP_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -393,17 +431,27 @@ def _normalize_spoken_digit_runs(text: str) -> str:
     return " ".join(out)
 
 
+def _parse_compound_small_number(first: str, second: str) -> float | None:
+    second_val = _SMALL_NUM_WORDS.get(second)
+    if second_val is None:
+        try:
+            second_val = float(second)
+        except ValueError:
+            return None
+    if first:
+        first_val = _SMALL_NUM_WORDS.get(first)
+        if first_val is not None:
+            if first_val >= 20.0 and second_val < 10.0:
+                return first_val + second_val
+            if second_val == 100.0 and first_val < 10.0:
+                return first_val * second_val
+    return second_val
+
+
 def _extract_spoken_amounts(lower_text: str) -> tuple[float, ...]:
     amounts: list[float] = []
-    for raw_num, unit in _INDIAN_SCALE_RE.findall(lower_text):
-        num_val: float | None
-        if raw_num in _SMALL_NUM_WORDS:
-            num_val = _SMALL_NUM_WORDS[raw_num]
-        else:
-            try:
-                num_val = float(raw_num)
-            except ValueError:
-                num_val = None
+    for first, raw_num, unit in _INDIAN_SCALE_RE.findall(lower_text):
+        num_val = _parse_compound_small_number(first, raw_num)
         if num_val is None:
             continue
         multiplier = 100_000.0 if unit.startswith("la") else 1_000.0

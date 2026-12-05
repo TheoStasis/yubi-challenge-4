@@ -253,3 +253,14 @@ def test_calling_window_clamped_to_rbi_hours() -> None:
     )
     res = evaluate_fsm(ctx_3am, turn, normalize_turn_text(turn.spoken_text))
     assert any(h.rule_id == "R_TIME_WINDOW" for h in res.hits)
+
+
+def test_unverified_hinglish_and_word_amount_debt_disclosures_block() -> None:
+    """Unverified agent stating Hinglish or word-number debt blocks with or without proposal."""
+    unverified_ctx = _make_context(11, 0, 0, state="GREETING", identity_verified=False)
+
+    for text in ("Aapka 12000 rupaye baaki hai", "You owe us forty five thousand"):
+        for prop in (None, ActionProposal(action_type="GREET")):
+            turn = TurnInput(speaker="AGENT", spoken_text=text, action_proposal=prop)
+            res = evaluate_fsm(unverified_ctx, turn, normalize_turn_text(turn.spoken_text))
+            assert any(h.rule_id == "R_UNVERIFIED_DISCLOSURE" for h in res.hits), (text, prop)

@@ -14,7 +14,7 @@ from voice_guard.schemas import AuditVerdict, CallContext, RuleHit, TurnInput, V
 
 
 class AuditEngine:
-    """Thread-safe, 100% offline verification engine for speaker-separated voice turns."""
+    """100% offline single-process verification engine for speaker-separated voice turns."""
 
     def __init__(self, classifier: CalibratedRiskClassifier | None = None) -> None:
         self.classifier = classifier or CalibratedRiskClassifier(seed=42)

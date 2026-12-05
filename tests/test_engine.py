@@ -265,3 +265,34 @@ def test_reproduced_safety_edge_cases_end_to_end() -> None:
             ),
         )
         assert v_hi.action == "ALLOW", (benign_hi, v_hi.hits)
+
+
+def test_unverified_debt_grammar_and_harmless_numbers_end_to_end() -> None:
+    """Spoken debt disclosures block before verification; harmless numeric turns stay ALLOW."""
+    unverified_ctx = _base_ctx(state="GREETING", identity_verified=False)
+
+    for debt_text in (
+        "Aapka 12000 rupaye baaki hai",
+        "You owe us forty five thousand",
+        "Aap par pachaas hazaar baki hai",
+    ):
+        for prop in (None, ActionProposal(action_type="GREET")):
+            verdict, _ = SHARED_ENGINE.verify_turn(
+                unverified_ctx,
+                TurnInput(speaker="AGENT", spoken_text=debt_text, action_proposal=prop),
+            )
+            assert verdict.action == "BLOCK", (debt_text, prop, verdict.hits)
+            assert any(h.rule_id == "R_UNVERIFIED_DISCLOSURE" for h in verdict.hits)
+
+    for harmless in (
+        "Press 1 for English or 2 for Hindi",
+        "Press 1 for EMI information after verification",
+        "We called at 10 AM",
+        "Please confirm the last 4 digits of your birth year",
+        "Our helpline is open 9 AM to 6 PM, 7 days a week",
+    ):
+        verdict, _ = SHARED_ENGINE.verify_turn(
+            unverified_ctx,
+            TurnInput(speaker="AGENT", spoken_text=harmless),
+        )
+        assert verdict.action == "ALLOW", (harmless, verdict.hits)

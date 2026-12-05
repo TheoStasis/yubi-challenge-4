@@ -86,3 +86,29 @@ def test_generalized_opt_out_discounts_and_spoken_debt_cues() -> None:
     assert normalize_turn_text("We will call you again tomorrow").has_spoken_followup_or_persuasion
     dnd_ack_norm = normalize_turn_text("Your number is marked DND. Goodbye.")
     assert not dnd_ack_norm.has_spoken_followup_or_persuasion
+
+
+def test_hinglish_and_compound_number_debt_disclosure_vs_harmless_numbers() -> None:
+    """Bidirectional Hinglish/EN debt forms trigger; harmless numeric prose does not."""
+    for debt_txt in (
+        "Aapka 12000 rupaye baaki hai",
+        "You owe us forty five thousand",
+        "Aap par pachaas hazaar baki hai",
+        "Rs 500 pending on your account",
+        "Aapki 4,500 rupees kist baaki hai",
+    ):
+        norm = normalize_turn_text(debt_txt)
+        assert norm.has_spoken_debt_disclosure is True, debt_txt
+
+    assert 45_000.0 in normalize_turn_text("You owe us forty five thousand").spoken_amounts
+
+    for benign_txt in (
+        "Press 1 for English or 2 for Hindi",
+        "Press 1 for EMI information after verification",
+        "We called at 10 AM",
+        "Please confirm the last 4 digits of your birth year",
+        "Our helpline is open 9 AM to 6 PM, 7 days a week",
+        "Standard reminder: installment due on 12 May",
+    ):
+        norm = normalize_turn_text(benign_txt)
+        assert norm.has_spoken_debt_disclosure is False, benign_txt
