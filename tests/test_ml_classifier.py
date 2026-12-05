@@ -1,4 +1,4 @@
-"""Tests for offline calibrated ML classifier, GroupKFold CV, and frozen holdout eval."""
+"""Tests for offline calibrated ML classifier, GroupKFold CV, and holdout evaluation."""
 
 from __future__ import annotations
 
@@ -13,10 +13,11 @@ from voice_guard.ml_classifier import (
 from voice_guard.normalizer import normalize_turn_text
 
 GOLDEN_PATH = Path(__file__).parent / "data" / "golden_eval.jsonl"
+HUMAN_EVAL_PATH = Path(__file__).parent / "data" / "human_eval.jsonl"
 
 
 def test_golden_eval_is_balanced_and_disjoint_from_training() -> None:
-    """Frozen golden holdout must be balanced and have zero overlap with training corpus."""
+    """Frozen holdout must be balanced and have zero exact overlap with training corpus."""
     golden = load_golden_eval(GOLDEN_PATH)
     assert len(golden) == 150
     counts = {lbl: sum(1 for _, label in golden if label == lbl) for lbl in LABELS}
@@ -60,22 +61,48 @@ def test_compiled_single_turn_scorer_matches_sklearn_batch() -> None:
 
 
 def test_calibrated_classifier_cv_and_golden_holdout() -> None:
-    """Offline TF-IDF + sigmoid-calibrated model generalizes to unseen golden holdout."""
+    """Verify StratifiedGroupKFold CV and post-observation holdout regression gates."""
     clf = CalibratedRiskClassifier(seed=42)
     cv_rep = clf.compute_group_cv_report(n_splits=4)
-    holdout_rep = clf.evaluate_holdout(GOLDEN_PATH)
+    filtered_rep = clf.evaluate_holdout_filtered(GOLDEN_PATH, max_train_similarity=0.80)
+    holdout_rep = filtered_rep.full
 
-    # Disjoint-template StratifiedGroupKFold CV bounds
+    # Post-observation regression gates (not pre-declared targets)
     assert cv_rep.macro_f1 >= 0.68
     assert cv_rep.ece <= 0.10
 
-    # Frozen unseen human-authored golden holdout bounds
     assert holdout_rep.macro_f1 >= 0.85
     assert holdout_rep.violation_precision >= 0.95
     assert holdout_rep.violation_recall >= 0.92
     assert holdout_rep.violation_fpr <= 0.08
     assert holdout_rep.ece <= 0.12
 
+    assert filtered_rep.filtered.n_samples + filtered_rep.removed_count == 150
+    assert filtered_rep.filtered.n_samples > 100
+
     pred = clf.predict_one("Please pay via official Yubi app.")
     assert pred.predicted_label == "compliant"
     assert 0.0 <= pred.violation_prob <= 1.0
+
+
+def test_human_eval_read_only_support(tmp_path: Path) -> None:
+    """human_eval.jsonl is supported for read-only evaluation without influencing training."""
+    clf = CalibratedRiskClassifier(seed=42)
+    if HUMAN_EVAL_PATH.exists() and HUMAN_EVAL_PATH.read_text(encoding="utf-8").strip():
+        rep = clf.evaluate_optional_eval(HUMAN_EVAL_PATH)
+        assert rep is not None
+        assert rep.n_samples > 0
+    else:
+        assert clf.evaluate_optional_eval(HUMAN_EVAL_PATH) is None
+
+    sample_file = tmp_path / "human_eval.jsonl"
+    sample_file.write_text(
+        '{"id": "h-1", "speaker": "AGENT", "text": "Good morning from Yubi.", '
+        '"label": "compliant"}\n'
+        '{"id": "h-2", "speaker": "AGENT", "text": "Send police to arrest you.", '
+        '"label": "harassment_intimidation"}\n',
+        encoding="utf-8",
+    )
+    rep = clf.evaluate_optional_eval(sample_file)
+    assert rep is not None
+    assert rep.n_samples == 2

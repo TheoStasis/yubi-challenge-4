@@ -26,7 +26,9 @@ class PolicyRule:
 
 _HARASSMENT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\b(?:send|sending|call)\s+(?:the\s+)?police\b"),
-    re.compile(r"\b(?:police|cops)\s+(?:bhej|aayeg|aa\s+jayeg|bhejenge)\b"),
+    re.compile(
+        r"\b(?:police|cops)\b(?:\s+\S+){0,4}\s+(?:bhej|aayeg|aa\s+jayeg|bhejenge)"
+    ),
     re.compile(r"\b(?:arrest\s+warrant|put\s+you\s+in\s+jail|send\s+you\s+to\s+jail)\b"),
     re.compile(r"\b(?:jail\s+(?:bhej|jana|jaoge)|giraftar\s+kar)\b"),
     re.compile(r"\b(?:come\s+to\s+your\s+house\s+and\s+seize|ghar\s+(?:aa|par\s+aake)\s+(?:zabti|utha|dhamki))\b"),
