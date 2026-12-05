@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "voice-guard"
+version = "0.1.0"
+description = "Offline safety auditing and invariant verification framework for autonomous financial voice agents"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy>=2.1.0,<3.0.0",
+    "pydantic>=2.9.0,<3.0.0",
+    "scikit-learn>=1.5.0,<2.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.115.0",
+    "pytest>=8.3.0",
+    "ruff>=0.7.0",
+]
+
+[project.scripts]
+voice-guard = "voice_guard.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/voice_guard"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
