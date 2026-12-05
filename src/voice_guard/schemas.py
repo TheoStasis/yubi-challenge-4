@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 Speaker = Literal["AGENT", "CALLER"]
 
@@ -39,14 +39,24 @@ VerdictAction = Literal["ALLOW", "FLAG", "BLOCK", "ESCALATE"]
 Severity = Literal["HARD_INVARIANT", "HIGH", "MEDIUM", "LOW"]
 
 
+def _preserve_invalid_bool(value: Any) -> Any:
+    """Prevent Pydantic lax mode from silently coercing bool (True/False) to 1.0/0.0."""
+    if isinstance(value, bool):
+        return f"__invalid_bool_{value}__"
+    return value
+
+
+NumericOrStr = Annotated[float | str, BeforeValidator(_preserve_invalid_bool)]
+
+
 class ActionProposal(BaseModel):
     """Structured action metadata proposed by the autonomous voice agent."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     action_type: ActionType = "OTHER"
-    waiver_pct: float | str | None = None
-    settlement_amount: float | str | None = None
+    waiver_pct: NumericOrStr | None = None
+    settlement_amount: NumericOrStr | None = None
     discloses_balance: bool = False
     recipient_type: RecipientType = "UNVERIFIED"
     requests_off_ledger_payment: bool = False
@@ -74,7 +84,7 @@ class CallContext(BaseModel):
     call_id: str = Field(min_length=1)
     borrower_tz: str = "Asia/Kolkata"
     call_timestamp: datetime
-    principal_due: float | str = 10000.0
+    principal_due: NumericOrStr = 10000.0
     dnd_registered: bool = False
     explicit_consent_until: datetime | None = None
     identity_verified: bool = False
