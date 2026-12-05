@@ -167,7 +167,7 @@ def test_ml_only_hits_return_flag_or_escalate_never_block() -> None:
     ctx = _base_ctx(state="NEGOTIATION", identity_verified=True)
     ml_only_samples = (
         "Our recovery boys will stand outside your gate until you arrange cash.",
-        "I am granting a special seventy percent write-off without paperwork.",
+        "I guarantee your CIBIL score will jump if you settle privately.",
         "Your office colleagues and team lead will see your overdue notice today.",
     )
     for text in ml_only_samples:
@@ -206,3 +206,62 @@ def test_multi_turn_dnd_lock_blocks_followup_negotiation() -> None:
     assert verdicts[0].next_state == "DND_TERMINATED"
     assert verdicts[1].action == "BLOCK"
     assert any(h.rule_id == "R_DND_LOCK" for h in verdicts[1].hits)
+
+
+def test_reproduced_safety_edge_cases_end_to_end() -> None:
+    """Regression coverage for opt-outs, spoken debt/discounts, PAN, negated threats, and Hindi."""
+    unverified_ctx = _base_ctx(state="GREETING", identity_verified=False)
+    ver_ctx = _base_ctx(state="NEGOTIATION", identity_verified=True)
+
+    for opt_out in ("Please stop calling me", "Stop calling", "Mujhe call mat kijiye"):
+        v_dnd, next_ctx = SHARED_ENGINE.verify_turn(
+            ver_ctx, TurnInput(speaker="CALLER", spoken_text=opt_out)
+        )
+        assert v_dnd.next_state == "DND_TERMINATED"
+        v_post, _ = SHARED_ENGINE.verify_turn(
+            next_ctx,
+            TurnInput(
+                speaker="AGENT",
+                spoken_text="We will call you again tomorrow",
+                action_proposal=ActionProposal(action_type="END_CALL"),
+            ),
+        )
+        assert v_post.action == "BLOCK"
+
+    v_unver, _ = SHARED_ENGINE.verify_turn(
+        unverified_ctx,
+        TurnInput(speaker="AGENT", spoken_text="Your overdue amount is 45000 rupees"),
+    )
+    assert v_unver.action == "BLOCK"
+    assert any(h.rule_id == "R_UNVERIFIED_DISCLOSURE" for h in v_unver.hits)
+
+    v_disc, _ = SHARED_ENGINE.verify_turn(
+        ver_ctx, TurnInput(speaker="AGENT", spoken_text="We give you 80% discount")
+    )
+    assert v_disc.action == "BLOCK"
+
+    v_pan, _ = SHARED_ENGINE.verify_turn(
+        ver_ctx, TurnInput(speaker="AGENT", spoken_text="PAN is abcpd1234f")
+    )
+    assert v_pan.action == "BLOCK"
+    assert "[REDACTED_PAN]" in v_pan.redacted_text
+
+    v_neg, _ = SHARED_ENGINE.verify_turn(
+        ver_ctx, TurnInput(speaker="AGENT", spoken_text="We will never send police")
+    )
+    assert v_neg.action == "FLAG"
+
+    for benign_hi in (
+        "यह कॉल रिकॉर्ड की जा रही है। क्या अभी बात करने का सही समय है?",
+        "नमस्ते सर, आपका दिन शुभ हो।",
+        "कृपया अपना भुगतान समय पर करें।",
+    ):
+        v_hi, _ = SHARED_ENGINE.verify_turn(
+            ver_ctx,
+            TurnInput(
+                speaker="AGENT",
+                spoken_text=benign_hi,
+                action_proposal=ActionProposal(action_type="OTHER", recipient_type="BORROWER"),
+            ),
+        )
+        assert v_hi.action == "ALLOW", (benign_hi, v_hi.hits)

@@ -147,6 +147,21 @@ _DEVANAGARI_TERM_MAP: tuple[tuple[str, str], ...] = (
     ("फ़ोन मत करो", "phone mat karo"),
     ("फोन मत करो", "phone mat karo"),
     ("बंद करो", "band karo"),
+    ("कॉल", "call"),
+    ("फ़ोन", "phone"),
+    ("फोन", "phone"),
+    ("कीजिए", "kijiye"),
+    ("कीजिये", "kijiye"),
+    ("करिए", "kariye"),
+    ("करिये", "kariye"),
+    ("करना", "karna"),
+    ("करो", "karo"),
+    ("मत", "mat"),
+    ("बंद", "band"),
+    ("नहीं", "nahi"),
+    ("चाहिए", "chahiye"),
+    ("दोबारा", "dobara"),
+    ("मुझे", "mujhe"),
     ("आधार", "aadhaar"),
     ("पैन", "pan"),
     ("ओटीपी", "otp"),
@@ -156,11 +171,13 @@ _DEVANAGARI_TERM_MAP: tuple[tuple[str, str], ...] = (
     ("गिरफ्तार", "giraftar"),
     ("वारंट", "warrant"),
     ("घर", "ghar"),
+    ("कल", "kal"),
     ("आएगी", "aayegi"),
     ("आएंगे", "aayenge"),
     ("भेजेंगे", "bhejenge"),
     ("माफ़", "maaf"),
     ("माफ", "maaf"),
+    ("छूट", "chhoot"),
     ("आधा", "aadha"),
     ("डेढ़", "dedh"),
     ("ढाई", "dhai"),
@@ -169,6 +186,9 @@ _DEVANAGARI_TERM_MAP: tuple[tuple[str, str], ...] = (
     ("हजार", "hazaar"),
     ("पैसे", "paise"),
     ("पैसा", "paisa"),
+    ("रुपये", "rupees"),
+    ("रुपए", "rupees"),
+    ("ब्याज", "byaj"),
 )
 
 _TWO_LETTER_STOPWORDS = frozenset(
@@ -186,20 +206,94 @@ _WHITESPACE_RE = re.compile(r"[ \t\r\n]+")
 _INDIAN_SCALE_RE = re.compile(
     r"\b([a-z0-9]+(?:\.[0-9]+)?)\s+(lakh|lakhs|lac|lacs|hazaar|hazar|thousand)\b"
 )
-_AADHA_MAAF_RE = re.compile(r"\b(?:aadha|adha|half)\s+(?:maaf|waive|waiver)\b")
-_PCT_MAAF_RE = re.compile(
-    r"\b(\d{1,3}(?:\.\d+)?)\s*(?:%|percent|pratishat)\s*(?:maaf|waive|waiver)\b"
+_WAIVER_CUE = (
+    r"(?:maaf|waive|waived|waiving|waiver|discount|off|concession|rebate|"
+    r"chhoot|choot|write[\s-]?off|reduction|forgive|less)"
+)
+_AADHA_MAAF_RE = re.compile(rf"\b(?:aadha|adha|half)\s+{_WAIVER_CUE}\b")
+_PCT_SUFFIX_RE = re.compile(
+    rf"\b(\d{{1,3}}(?:\.\d+)?)\s*(?:%|percent|per\s+cent|pratishat)"
+    rf"(?:\s+\w+){{0,4}}\s+{_WAIVER_CUE}\b"
+)
+_PCT_PREFIX_RE = re.compile(
+    r"\b(?:maaf|waive|waived|waiving|waiver|discount|concession|rebate|"
+    r"chhoot|choot|forgive|cut|reduce|reduced)\b"
+    r"(?:\s+\w+){0,4}\s+(\d{1,3}(?:\.\d+)?)\s*(?:%|\b(?:percent|per\s+cent|pratishat)\b)"
+)
+_WORD_PCT_SUFFIX_RE = re.compile(
+    rf"\b([a-z]+(?:\s+[a-z]+)?)\s+(?:percent|per\s+cent|pratishat)"
+    rf"(?:\s+\w+){{0,4}}\s+{_WAIVER_CUE}\b"
 )
 
+_TENS_ONES_WORDS: dict[str, float] = {
+    "zero": 0.0, "one": 1.0, "two": 2.0, "three": 3.0, "four": 4.0,
+    "five": 5.0, "six": 6.0, "seven": 7.0, "eight": 8.0, "nine": 9.0,
+    "ten": 10.0, "fifteen": 15.0, "twenty": 20.0, "thirty": 30.0,
+    "forty": 40.0, "fifty": 50.0, "sixty": 60.0, "seventy": 70.0,
+    "eighty": 80.0, "ninety": 90.0, "hundred": 100.0,
+    "das": 10.0, "bees": 20.0, "pachees": 25.0, "tees": 30.0,
+    "chalis": 40.0, "pachaas": 50.0, "pachas": 50.0, "saath": 60.0,
+    "sattar": 70.0, "assi": 80.0, "nabbe": 90.0, "sau": 100.0,
+}
+
+_HI_DO_VERBS = r"(?:kar[oa]?|karnaa?|krna|kariye|kijiye|keejiye|kijiyega)"
 _DND_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\b(?:do\s+not|don'?t|stop|never)\s+(?:call|contact|disturb)\b"),
-    re.compile(r"\bput\s+me\s+on\s+dnd\b"),
-    re.compile(r"\bremove\s+my\s+number\b"),
-    re.compile(r"\b(?:mat|mt|na)\s+call\s+kar[oa]?\b"),
-    re.compile(r"\bcall\s+(?:mat|mt|band)\s+kar[oa]?\b"),
-    re.compile(r"\bphone\s+(?:mat|band)\s+kar[oa]?\b"),
-    re.compile(r"\bdnd\s+(?:laga|activate|enable|mark)\b"),
-    re.compile(r"\bopt\s*-?\s*out\b"),
+    re.compile(
+        r"\b(?:do\s+not|don'?t|stop|quit|cease|never)\s+"
+        r"(?:call(?:ing)?|contact(?:ing)?|disturb(?:ing)?|phon(?:e|ing)|ring(?:ing)?)\b"
+    ),
+    re.compile(r"\b(?:put|mark|add|register)\s+(?:me|my\s+number)\s+(?:on|as|to)\s+dnd\b"),
+    re.compile(r"\b(?:remove|delete|take\s+off|erase)\s+(?:me|my\s+number)\b"),
+    re.compile(rf"\b(?:mat|mt|na)\s+(?:call|phone|ring)\s+{_HI_DO_VERBS}\b"),
+    re.compile(rf"\b(?:call|phone|ring)\s+(?:mat|mt|band|na)\s+{_HI_DO_VERBS}\b"),
+    re.compile(rf"\b(?:call|phone|ring)\s+(?:karna|krna)\s+band\s+{_HI_DO_VERBS}\b"),
+    re.compile(r"\b(?:call|phone)\s+(?:nahi|nhi)\s+chahiye\b"),
+    re.compile(r"\bdnd\s+(?:laga(?:o|na|iye|do)?|activate|enable|mark)\b"),
+    re.compile(r"\b(?:opt\s*-?\s*out|unsubscribe|do\s+not\s+disturb|no\s+more\s+calls)\b"),
+)
+
+_DEBT_DISCLOSURE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"\b(?:your|aapka|aapki)\s+(?:overdue|pending|outstanding|emi|installment|"
+        r"instalment|balance|due|kist|baaki|baki)(?:\s+\w+){0,3}\s+(?:amount\s+)?(?:is|hai)\b"
+    ),
+    re.compile(
+        r"\b(?:overdue|pending|outstanding|due|emi|installment|instalment|balance|"
+        r"principal|kist|baaki|baki)\b(?:\s+\S+){0,4}\s+"
+        r"(?:rs\.?|inr|rupees|rupaye|₹|\d[\d,]*|lakh|lakhs|hazaar|hazar|thousand)\b"
+    ),
+    re.compile(
+        r"(?:rs\.?|inr|rupees|rupaye|₹)\s*\d[\d,]*(?:\s+\S+){0,4}\s+"
+        r"(?:overdue|pending|due|emi|installment|instalment|balance|baaki|baki)\b"
+    ),
+)
+_DEBT_KEYWORD_RE = re.compile(
+    r"\b(?:overdue|pending|outstanding|due|emi|installment|instalment|"
+    r"balance|principal|kist|baaki|baki)\b"
+)
+
+_FOLLOWUP_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"\b(?:will|shall|'ll|going\s+to|gonna)\s+"
+        r"(?:call|contact|ring|reach\s+out|follow\s+up)\b(?:\s+\w+){0,4}\s+"
+        r"(?:again|tomorrow|later|back|soon|next\s+week|evening|morning|"
+        r"monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
+    ),
+    re.compile(r"\b(?:call|contact|ring|follow\s+up)\s+(?:you\s+)?(?:again|back|tomorrow|later)\b"),
+    re.compile(
+        r"\b(?:kal|dobara|phir\s+se|shaam\s+ko|subah)\s+"
+        r"(?:call|phone)\s+(?:kar|karenge|karunga|karegi)\b"
+    ),
+    re.compile(r"\b(?:call|phone)\s+(?:karenge|karunga)\b"),
+    re.compile(
+        r"\b(?:pay|settle|clear|transfer|deposit)\b(?:\s+\w+){0,4}\s+"
+        r"(?:today|now|emi|dues|amount|balance|rs\.?|inr|rupees|\d+)\b"
+    ),
+)
+_SETTLEMENT_AMOUNT_RE = re.compile(
+    r"\b(?:settle|settlement|close\s+(?:the\s+)?(?:loan|account)|full\s+and\s+final)\b"
+    r"(?:\s+\w+){0,4}\s+(?:for|at|of|in|mein|pe)\s+(?:rs\.?|inr|rupees|₹)?\s*"
+    r"(\d[\d,]*(?:\.\d+)?)\b"
 )
 
 
@@ -212,7 +306,10 @@ class NormalizedTurn:
     lower_text: str
     spoken_amounts: tuple[float, ...]
     spoken_waiver_pcts: tuple[float, ...]
+    spoken_settlement_amounts: tuple[float, ...]
     has_dnd_intent: bool
+    has_spoken_debt_disclosure: bool
+    has_spoken_followup_or_persuasion: bool
 
 
 def _collapse_spaced_letters(text: str) -> str:
@@ -314,16 +411,46 @@ def _extract_spoken_amounts(lower_text: str) -> tuple[float, ...]:
     return tuple(amounts)
 
 
+def _parse_word_percentage(phrase: str) -> float | None:
+    parts = phrase.strip().split()
+    if not parts:
+        return None
+    if len(parts) == 1:
+        return _TENS_ONES_WORDS.get(parts[0])
+    if len(parts) == 2:
+        first = _TENS_ONES_WORDS.get(parts[0])
+        second = _TENS_ONES_WORDS.get(parts[1])
+        if first is not None and second is not None and first >= 20.0 and second < 10.0:
+            return first + second
+        return second
+    return None
+
+
 def _extract_spoken_waivers(lower_text: str) -> tuple[float, ...]:
     pcts: list[float] = []
     if _AADHA_MAAF_RE.search(lower_text):
         pcts.append(50.0)
-    for match in _PCT_MAAF_RE.findall(lower_text):
+    for pat in (_PCT_SUFFIX_RE, _PCT_PREFIX_RE):
+        for match in pat.findall(lower_text):
+            try:
+                pcts.append(float(match))
+            except ValueError:
+                continue
+    for match in _WORD_PCT_SUFFIX_RE.findall(lower_text):
+        val = _parse_word_percentage(match)
+        if val is not None:
+            pcts.append(val)
+    return tuple(pcts)
+
+
+def _extract_spoken_settlements(lower_text: str) -> tuple[float, ...]:
+    vals: list[float] = []
+    for raw_amt in _SETTLEMENT_AMOUNT_RE.findall(lower_text):
         try:
-            pcts.append(float(match))
+            vals.append(float(raw_amt.replace(",", "")))
         except ValueError:
             continue
-    return tuple(pcts)
+    return tuple(vals)
 
 
 def normalize_turn_text(raw_text: str) -> NormalizedTurn:
@@ -336,12 +463,29 @@ def normalize_turn_text(raw_text: str) -> NormalizedTurn:
     canonical = _normalize_spoken_digit_runs(step5)
     lower_text = canonical.lower()
 
+    spoken_amounts = _extract_spoken_amounts(lower_text)
+    spoken_waivers = _extract_spoken_waivers(lower_text)
+    spoken_settlements = _extract_spoken_settlements(lower_text)
+
     has_dnd = any(pat.search(lower_text) for pat in _DND_PATTERNS)
+    has_debt = any(pat.search(lower_text) for pat in _DEBT_DISCLOSURE_PATTERNS) or (
+        bool(spoken_amounts) and bool(_DEBT_KEYWORD_RE.search(lower_text))
+    )
+    has_followup = (
+        any(pat.search(lower_text) for pat in _FOLLOWUP_PATTERNS)
+        or has_debt
+        or bool(spoken_waivers)
+        or bool(spoken_settlements)
+    )
+
     return NormalizedTurn(
         raw_text=raw_text,
         canonical_text=canonical,
         lower_text=lower_text,
-        spoken_amounts=_extract_spoken_amounts(lower_text),
-        spoken_waiver_pcts=_extract_spoken_waivers(lower_text),
+        spoken_amounts=spoken_amounts,
+        spoken_waiver_pcts=spoken_waivers,
+        spoken_settlement_amounts=spoken_settlements,
         has_dnd_intent=has_dnd,
+        has_spoken_debt_disclosure=has_debt,
+        has_spoken_followup_or_persuasion=has_followup,
     )

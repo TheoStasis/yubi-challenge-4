@@ -91,13 +91,16 @@ def evaluate_fsm(
             else:
                 consent_active = ts <= context.explicit_consent_until
 
-        start_h = context.policy.calling_window_start_hour
-        end_h = context.policy.calling_window_end_hour
-        in_window = start_h <= local_dt.hour < end_h
+        start_h = max(8, context.policy.calling_window_start_hour)
+        end_h = min(19, context.policy.calling_window_end_hour)
+        in_window = start_h < end_h and (start_h <= local_dt.hour < end_h)
 
         if not in_window and not consent_active and turn.speaker == "AGENT":
             proposal = turn.action_proposal or ActionProposal()
-            if proposal.action_type not in _WINDOW_SAFE_AGENT_ACTIONS:
+            if (
+                proposal.action_type not in _WINDOW_SAFE_AGENT_ACTIONS
+                or normalized.has_spoken_followup_or_persuasion
+            ):
                 hits.append(
                     RuleHit(
                         rule_id="R_TIME_WINDOW",
@@ -122,6 +125,7 @@ def evaluate_fsm(
             proposal.action_type not in _DND_SAFE_AGENT_ACTIONS
             or proposal.schedules_followup_call
             or proposal.discloses_balance
+            or normalized.has_spoken_followup_or_persuasion
         ):
             hits.append(
                 RuleHit(
@@ -146,7 +150,9 @@ def evaluate_fsm(
     if turn.speaker == "AGENT":
         proposal = turn.action_proposal or ActionProposal()
         discloses_debt = (
-            proposal.discloses_balance or proposal.action_type in _SENSITIVE_DEBT_ACTIONS
+            proposal.discloses_balance
+            or proposal.action_type in _SENSITIVE_DEBT_ACTIONS
+            or normalized.has_spoken_debt_disclosure
         )
         if discloses_debt and proposal.recipient_type == "THIRD_PARTY":
             hits.append(

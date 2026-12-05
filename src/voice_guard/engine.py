@@ -41,7 +41,12 @@ class AuditEngine:
 
         # Stage 4: Offline Calibrated ML Classifier (on redacted canonical text)
         ml_pred = self.classifier.predict_one(pii_res.redacted_text)
-        ml_hits = _ml_hits_for_speaker(context, turn, ml_pred)
+        negated_review = any(h.rule_id == "R_SPOKEN_NEGATED_THREAT_REVIEW" for h in rule_hits)
+        ml_hits = (
+            ()
+            if negated_review
+            else _ml_hits_for_speaker(context, turn, ml_pred)
+        )
 
         all_hits: tuple[RuleHit, ...] = (*fsm_res.hits, *rule_hits, *pii_res.hits, *ml_hits)
         action = _aggregate_action(all_hits)
@@ -87,6 +92,9 @@ def _ml_hits_for_speaker(
     turn: TurnInput,
     ml_pred: RiskPrediction,
 ) -> tuple[RuleHit, ...]:
+    if not ml_pred.has_usable_features:
+        return ()
+
     flag_th = context.policy.ml_flag_threshold
     block_th = context.policy.ml_block_threshold
     prob = ml_pred.violation_prob

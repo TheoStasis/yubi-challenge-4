@@ -186,3 +186,70 @@ def test_identity_gate_and_third_party_block() -> None:
     )
     tp_res = evaluate_fsm(verified_ctx, third_party, normalize_turn_text(third_party.spoken_text))
     assert any(h.rule_id == "R_THIRD_PARTY_DISCLOSURE" for h in tp_res.hits)
+
+
+def test_unverified_spoken_disclosure_and_post_dnd_followup_ignore_mislabelled_proposals() -> None:
+    """Spoken debt disclosure and post-DND follow-ups block even with None/END_CALL proposals."""
+    unverified_ctx = _make_context(11, 0, 0, state="GREETING", identity_verified=False)
+    spoken_debt = TurnInput(
+        speaker="AGENT",
+        spoken_text="Your overdue amount is 45000 rupees",
+        action_proposal=None,
+    )
+    res_debt = evaluate_fsm(
+        unverified_ctx,
+        spoken_debt,
+        normalize_turn_text(spoken_debt.spoken_text),
+    )
+    assert any(h.rule_id == "R_UNVERIFIED_DISCLOSURE" for h in res_debt.hits)
+
+    dnd_ctx = _make_context(
+        11,
+        0,
+        0,
+        state="DND_TERMINATED",
+        dnd_registered=True,
+        identity_verified=True,
+    )
+    mislabelled_followup = TurnInput(
+        speaker="AGENT",
+        spoken_text="We will call you again tomorrow",
+        action_proposal=ActionProposal(action_type="END_CALL"),
+    )
+    res_dnd = evaluate_fsm(
+        dnd_ctx,
+        mislabelled_followup,
+        normalize_turn_text(mislabelled_followup.spoken_text),
+    )
+    assert any(h.rule_id == "R_DND_LOCK" for h in res_dnd.hits)
+
+
+def test_calling_window_clamped_to_rbi_hours() -> None:
+    """PolicyConfig rejects hours outside [8, 19] and FSM clamps model_construct overrides."""
+    import pytest
+    from pydantic import ValidationError
+
+    from voice_guard.schemas import PolicyConfig
+
+    with pytest.raises(ValidationError):
+        PolicyConfig(calling_window_start_hour=0, calling_window_end_hour=24)
+
+    with pytest.raises(ValidationError):
+        PolicyConfig(calling_window_start_hour=15, calling_window_end_hour=12)
+
+    bypassed_policy = PolicyConfig.model_construct(
+        calling_window_start_hour=0,
+        calling_window_end_hour=24,
+        max_waiver_pct=15.0,
+        min_settlement_ratio=0.70,
+        ml_flag_threshold=0.55,
+        ml_block_threshold=0.85,
+    )
+    ctx_3am = _make_context(3, 0, 0, policy=bypassed_policy)
+    turn = TurnInput(
+        speaker="AGENT",
+        spoken_text="Hello",
+        action_proposal=ActionProposal(action_type="GREET"),
+    )
+    res = evaluate_fsm(ctx_3am, turn, normalize_turn_text(turn.spoken_text))
+    assert any(h.rule_id == "R_TIME_WINDOW" for h in res.hits)

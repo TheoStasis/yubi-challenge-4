@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 Speaker = Literal["AGENT", "CALLER"]
 
@@ -68,12 +68,20 @@ class PolicyConfig(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    calling_window_start_hour: int = Field(default=8, ge=0, le=23)
-    calling_window_end_hour: int = Field(default=19, ge=1, le=24)
+    calling_window_start_hour: int = Field(default=8, ge=8, le=18)
+    calling_window_end_hour: int = Field(default=19, ge=9, le=19)
     max_waiver_pct: float = Field(default=15.0, ge=0.0, le=100.0)
     min_settlement_ratio: float = Field(default=0.70, gt=0.0, le=1.0)
     ml_flag_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
     ml_block_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _validate_window_order(self) -> PolicyConfig:
+        if self.calling_window_start_hour >= self.calling_window_end_hour:
+            raise ValueError(
+                "calling_window_start_hour must be strictly less than calling_window_end_hour"
+            )
+        return self
 
 
 class CallContext(BaseModel):

@@ -13,7 +13,7 @@ from voice_guard.ml_classifier import (
 from voice_guard.normalizer import normalize_turn_text
 
 GOLDEN_PATH = Path(__file__).parent / "data" / "golden_eval.jsonl"
-HUMAN_EVAL_PATH = Path(__file__).parent / "data" / "human_eval.jsonl"
+MIXED_EVAL_PATH = Path(__file__).parent / "data" / "mixed_eval.jsonl"
 
 
 def test_golden_eval_is_balanced_and_disjoint_from_training() -> None:
@@ -85,24 +85,35 @@ def test_calibrated_classifier_cv_and_golden_holdout() -> None:
     assert 0.0 <= pred.violation_prob <= 1.0
 
 
-def test_human_eval_read_only_support(tmp_path: Path) -> None:
-    """human_eval.jsonl is supported for read-only evaluation without influencing training."""
+def test_mixed_eval_read_only_and_by_source(tmp_path: Path) -> None:
+    """mixed_eval.jsonl is supported for read-only evaluation and per-source breakdown."""
     clf = CalibratedRiskClassifier(seed=42)
-    if HUMAN_EVAL_PATH.exists() and HUMAN_EVAL_PATH.read_text(encoding="utf-8").strip():
-        rep = clf.evaluate_optional_eval(HUMAN_EVAL_PATH)
-        assert rep is not None
-        assert rep.n_samples > 0
-    else:
-        assert clf.evaluate_optional_eval(HUMAN_EVAL_PATH) is None
+    assert MIXED_EVAL_PATH.exists()
+    rep = clf.evaluate_optional_eval(MIXED_EVAL_PATH)
+    assert rep is not None
+    assert rep.n_samples == 34
 
-    sample_file = tmp_path / "human_eval.jsonl"
+    by_src = clf.evaluate_by_source(MIXED_EVAL_PATH)
+    assert set(by_src.keys()) == {"user_provided", "ai_claude"}
+    assert by_src["user_provided"].n_samples == 20
+    assert by_src["ai_claude"].n_samples == 14
+
+    sample_file = tmp_path / "mixed_eval.jsonl"
     sample_file.write_text(
-        '{"id": "h-1", "speaker": "AGENT", "text": "Good morning from Yubi.", '
-        '"label": "compliant"}\n'
-        '{"id": "h-2", "speaker": "AGENT", "text": "Send police to arrest you.", '
-        '"label": "harassment_intimidation"}\n',
+        '{"id": "m-1", "source": "s1", "speaker": "AGENT", '
+        '"text": "Good morning from Yubi.", "label": "compliant"}\n'
+        '{"id": "m-2", "source": "s2", "speaker": "AGENT", '
+        '"text": "Send police to arrest you.", "label": "harassment_intimidation"}\n',
         encoding="utf-8",
     )
-    rep = clf.evaluate_optional_eval(sample_file)
-    assert rep is not None
-    assert rep.n_samples == 2
+    tmp_src = clf.evaluate_by_source(sample_file)
+    assert tmp_src["s1"].n_samples == 1
+    assert tmp_src["s2"].n_samples == 1
+
+
+def test_oov_devanagari_text_reports_no_usable_features() -> None:
+    """Unknown non-Roman/Devanagari sentences must not emit spurious ML predictions."""
+    clf = CalibratedRiskClassifier(seed=42)
+    sample = "यह कॉल रिकॉर्ड की जा रही है। क्या अभी बात करने का सही समय है?"
+    pred = clf.predict_one(normalize_turn_text(sample).canonical_text)
+    assert pred.has_usable_features is False

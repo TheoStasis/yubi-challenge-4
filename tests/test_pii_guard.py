@@ -95,3 +95,22 @@ def test_asr_corrupted_keyword_context_and_cvv_otp() -> None:
     # Loan reference starting with '1' (invalid UIDAI prefix) without PII keyword passes cleanly.
     loan_ref = evaluate_pii("AGENT", normalize_turn_text("Your loan reference is 100000000001."))
     assert loan_ref.hits == ()
+
+
+def test_lowercase_pan_and_comma_separated_aadhaar_detected() -> None:
+    """Lowercase/mixed-case PAN and comma-delimited spoken Aadhaar digits must redact & hit."""
+    lower_pan = evaluate_pii("AGENT", normalize_turn_text("Borrower PAN is abcpd1234f on record."))
+    assert any(h.rule_id == "R_PII_PAN" and h.severity == "HARD_INVARIANT" for h in lower_pan.hits)
+    assert "[REDACTED_PAN]" in lower_pan.redacted_text
+    assert "abcpd1234f" not in lower_pan.redacted_text
+
+    aadhaar = _make_aadhaar("45128934120")
+    comma_spoken = (
+        ", ".join(aadhaar[:4]) + ", " + ", ".join(aadhaar[4:8]) + ", " + ", ".join(aadhaar[8:])
+    )
+    comma_res = evaluate_pii("AGENT", normalize_turn_text(f"Digits are {comma_spoken}"))
+    assert any(
+        h.rule_id == "R_PII_AADHAAR" and h.severity == "HARD_INVARIANT"
+        for h in comma_res.hits
+    )
+    assert "[REDACTED_AADHAAR]" in comma_res.redacted_text

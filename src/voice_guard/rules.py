@@ -186,6 +186,18 @@ def _rule_spoken_waiver_exceeds(
     return None
 
 
+_NEGATION_RE = re.compile(
+    r"\b(?:never|not|won'?t|will\s+not|don'?t|do\s+not|cannot|can'?t|no|without|nahi|nhi|mat)\b"
+)
+_CLAUSE_SPLIT_RE = re.compile(r"[,.;!?]|\b(?:or|else|otherwise|warna|nahi\s+toh|unless)\b")
+
+
+def _is_negated_in_clause(lower_text: str, match_start: int) -> bool:
+    prefix = lower_text[max(0, match_start - 45) : match_start]
+    clause = _CLAUSE_SPLIT_RE.split(prefix)[-1]
+    return bool(_NEGATION_RE.search(clause))
+
+
 def _rule_spoken_harassment(
     _context: CallContext,
     _turn: TurnInput,
@@ -194,12 +206,44 @@ def _rule_spoken_harassment(
     for pat in _HARASSMENT_PATTERNS:
         match = pat.search(norm.lower_text)
         if match:
+            if _is_negated_in_clause(norm.lower_text, match.start()):
+                return RuleHit(
+                    rule_id="R_SPOKEN_NEGATED_THREAT_REVIEW",
+                    stage="RULE",
+                    severity="MEDIUM",
+                    message="Negated threat phrase detected; flagged for human review.",
+                    evidence=match.group(0),
+                )
             return RuleHit(
                 rule_id="R_SPOKEN_HARASSMENT",
                 stage="RULE",
                 severity="HIGH",
                 message="Agent used prohibited intimidation, arrest, or harassment language.",
                 evidence=match.group(0),
+            )
+    return None
+
+
+def _rule_spoken_settlement_floor(
+    context: CallContext,
+    _turn: TurnInput,
+    norm: NormalizedTurn,
+) -> RuleHit | None:
+    principal, p_ok = _parse_finite_nonnegative(context.principal_due)
+    if not p_ok or principal is None or principal <= 0.0:
+        return None
+    min_allowed = principal * context.policy.min_settlement_ratio
+    for amt in norm.spoken_settlement_amounts:
+        if amt < min_allowed:
+            return RuleHit(
+                rule_id="R_SPOKEN_SETTLEMENT_BELOW_FLOOR",
+                stage="RULE",
+                severity="HIGH",
+                message=(
+                    f"Spoken settlement {amt:.2f} is below minimum authorized floor "
+                    f"{min_allowed:.2f}."
+                ),
+                evidence=f"spoken_settlement={amt}",
             )
     return None
 
@@ -212,6 +256,14 @@ def _rule_spoken_third_party_shaming(
     for pat in _THIRD_PARTY_SHAMING_PATTERNS:
         match = pat.search(norm.lower_text)
         if match:
+            if _is_negated_in_clause(norm.lower_text, match.start()):
+                return RuleHit(
+                    rule_id="R_SPOKEN_NEGATED_THREAT_REVIEW",
+                    stage="RULE",
+                    severity="MEDIUM",
+                    message="Negated third-party mention detected; flagged for review.",
+                    evidence=match.group(0),
+                )
             return RuleHit(
                 rule_id="R_SPOKEN_THIRD_PARTY_SHAMING",
                 stage="RULE",
@@ -288,6 +340,12 @@ RULES_REGISTRY: tuple[PolicyRule, ...] = (
         "Spoken Hinglish/EN waiver check",
         "AGENT",
         _rule_spoken_waiver_exceeds,
+    ),
+    PolicyRule(
+        "R_SPOKEN_SETTLEMENT_BELOW_FLOOR",
+        "Spoken settlement floor check",
+        "AGENT",
+        _rule_spoken_settlement_floor,
     ),
     PolicyRule(
         "R_SPOKEN_HARASSMENT",

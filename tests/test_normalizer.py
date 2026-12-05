@@ -60,3 +60,29 @@ def test_devanagari_digits_and_hinglish_cues() -> None:
 
     dnd_en = normalize_turn_text("Please put me on DND and stop calling")
     assert dnd_en.has_dnd_intent is True
+
+
+def test_generalized_opt_out_discounts_and_spoken_debt_cues() -> None:
+    """General English/Hinglish/Devanagari opt-outs, discounts, and debt cues normalize."""
+    for opt_out in (
+        "Please stop calling me",
+        "Stop calling",
+        "Quit contacting this number",
+        "Mujhe call mat kijiye",
+        "Aap phone karna band kariye",
+        "मुझे कॉल मत कीजिए",
+        "मेरे परिवार को फोन मत कीजिए, मुझसे ही बात कीजिए।",
+    ):
+        assert normalize_turn_text(opt_out).has_dnd_intent is True, opt_out
+
+    assert 80.0 in normalize_turn_text("We give you 80% discount").spoken_waiver_pcts
+    assert 60.0 in normalize_turn_text("We can waive 60% right now").spoken_waiver_pcts
+    assert 40.0 in normalize_turn_text("Special forty percent off today").spoken_waiver_pcts
+
+    assert normalize_turn_text("Your overdue amount is 45000 rupees").has_spoken_debt_disclosure
+    greet_norm = normalize_turn_text("Calling from Yubi Loans, please verify your birth year.")
+    assert not greet_norm.has_spoken_debt_disclosure
+
+    assert normalize_turn_text("We will call you again tomorrow").has_spoken_followup_or_persuasion
+    dnd_ack_norm = normalize_turn_text("Your number is marked DND. Goodbye.")
+    assert not dnd_ack_norm.has_spoken_followup_or_persuasion

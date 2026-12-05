@@ -54,6 +54,8 @@ class RiskPrediction:
     top_violation_prob: float
     violation_prob: float
     class_probs: dict[str, float]
+    usable_feature_count: int = 0
+    has_usable_features: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -501,7 +503,7 @@ class _CompiledSingleTurnScorer:
         self.platt_a = np.array([c.a_ for c in cal_clf.calibrators], dtype=np.float64)
         self.platt_b = np.array([c.b_ for c in cal_clf.calibrators], dtype=np.float64)
 
-    def predict_probs(self, text: str) -> np.ndarray:
+    def predict_probs_with_support(self, text: str) -> tuple[np.ndarray, int, bool]:
         word_counts: Counter[int] = Counter()
         for tok in self.word_analyzer(text):
             idx = self.word_vocab.get(tok)
@@ -509,10 +511,21 @@ class _CompiledSingleTurnScorer:
                 word_counts[idx] += 1
 
         char_counts: Counter[int] = Counter()
+        alnum_char_hits = 0
         for tok in self.char_analyzer(text):
             idx = self.char_vocab.get(tok)
             if idx is not None:
                 char_counts[idx] += 1
+                if any(("a" <= ch <= "z") or ("0" <= ch <= "9") for ch in tok):
+                    alnum_char_hits += 1
+
+        word_hits = len(word_counts)
+        usable_features = word_hits + alnum_char_hits
+        non_ascii_alpha = sum(1 for ch in text if ord(ch) > 127 and ch.isalpha())
+        ascii_alpha = sum(1 for ch in text if ("a" <= ch <= "z") or ("A" <= ch <= "Z"))
+        has_usable = (word_hits >= 1 or alnum_char_hits >= 3) and not (
+            non_ascii_alpha > ascii_alpha and word_hits < 3
+        )
 
         # 3. Compute sublinear TF-IDF * coef_ directly per block (separate L2 norms).
         logits = self.intercept.copy()
@@ -544,6 +557,10 @@ class _CompiledSingleTurnScorer:
             probs /= total
         else:
             probs.fill(1.0 / len(probs))
+        return probs, usable_features, has_usable
+
+    def predict_probs(self, text: str) -> np.ndarray:
+        probs, _, _ = self.predict_probs_with_support(text)
         return probs
 
 
@@ -611,7 +628,12 @@ class CalibratedRiskClassifier:
         cv_viol_probs = 1.0 - cv_probs[:, self._compliant_idx]
         return evaluate_predictions(labels, cv_preds, cv_viol_probs)
 
-    def _row_to_prediction(self, row: np.ndarray) -> RiskPrediction:
+    def _row_to_prediction(
+        self,
+        row: np.ndarray,
+        usable_feature_count: int = 0,
+        has_usable_features: bool = True,
+    ) -> RiskPrediction:
         class_probs = {lbl: float(row[idx]) for idx, lbl in enumerate(self._classes)}
         best_idx = int(np.argmax(row))
         pred_lbl = self._classes[best_idx]
@@ -632,6 +654,8 @@ class CalibratedRiskClassifier:
             top_violation_prob=top_viol_p,
             violation_prob=viol_prob,
             class_probs=class_probs,
+            usable_feature_count=usable_feature_count,
+            has_usable_features=has_usable_features,
         )
 
     def predict_batch(self, canonical_texts: list[str]) -> list[RiskPrediction]:
@@ -643,8 +667,12 @@ class CalibratedRiskClassifier:
     def predict_one(self, canonical_text: str) -> RiskPrediction:
         """Predict calibrated risk probability for a single canonical utterance."""
         assert self._fast_scorer is not None
-        probs = self._fast_scorer.predict_probs(canonical_text)
-        return self._row_to_prediction(probs)
+        probs, usable_cnt, has_usable = self._fast_scorer.predict_probs_with_support(canonical_text)
+        return self._row_to_prediction(
+            probs,
+            usable_feature_count=usable_cnt,
+            has_usable_features=has_usable,
+        )
 
     def evaluate_holdout(self, golden_path: Path) -> EvaluationReport:
         """Evaluate the frozen classifier on the hand-written golden_eval.jsonl holdout."""
@@ -690,10 +718,23 @@ class CalibratedRiskClassifier:
         )
 
     def evaluate_optional_eval(self, eval_path: Path) -> EvaluationReport | None:
-        """Evaluate an optional read-only JSONL file (e.g. human_eval.jsonl) if populated."""
+        """Evaluate an optional read-only JSONL file (e.g. mixed_eval.jsonl) if populated."""
         if not eval_path.exists():
             return None
         records = load_golden_eval(eval_path)
         if not records:
             return None
         return self._evaluate_records(records)
+
+    def evaluate_by_source(self, eval_path: Path) -> dict[str, EvaluationReport]:
+        """Evaluate an optional read-only JSONL file grouped by its 'source' field."""
+        if not eval_path.exists():
+            return {}
+        grouped: dict[str, list[tuple[str, RiskLabel]]] = {}
+        for line in eval_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            obj = json.loads(line)
+            src = str(obj.get("source", "unknown"))
+            grouped.setdefault(src, []).append((str(obj["text"]), obj["label"]))
+        return {src: self._evaluate_records(recs) for src, recs in grouped.items()}

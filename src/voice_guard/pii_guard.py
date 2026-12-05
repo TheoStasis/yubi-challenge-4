@@ -35,8 +35,11 @@ _VERHOEFF_P: tuple[tuple[int, ...], ...] = (
 
 _VERHOEFF_INV: tuple[int, ...] = (0, 4, 3, 2, 1, 5, 6, 7, 8, 9)
 
-_DIGIT_SPAN_RE = re.compile(r"(?<![A-Za-z0-9])\d(?:[\s-]{0,2}\d){2,}(?![A-Za-z0-9])")
-_PAN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{3}[PCABGHJLFT][A-Z][0-9]{4}[A-Z](?![A-Za-z0-9])")
+_DIGIT_SPAN_RE = re.compile(r"(?<![A-Za-z0-9])\d(?:[\s,-]{0,2}\d){2,}(?![A-Za-z0-9])")
+_PAN_RE = re.compile(
+    r"(?<![A-Za-z0-9])[A-Z]{3}[PCABGHJLFT][A-Z][0-9]{4}[A-Z](?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
 
 _AADHAAR_KW_RE = re.compile(r"\b(?:aadhaar|aadhar|uid|uidai)\b")
 _CARD_KW_RE = re.compile(r"\b(?:card|debit|credit|visa|mastercard|rupay)\b")
@@ -103,8 +106,10 @@ def luhn_generate_check_digit(payload: str) -> str:
 
 
 def is_valid_pan(token: str) -> bool:
-    """Validate Indian PAN structure including 4th-character entity type code."""
-    return bool(_PAN_RE.fullmatch(token))
+    """Validate Indian PAN structure (case-insensitive) including 4th-char entity code."""
+    if not _PAN_RE.fullmatch(token):
+        return False
+    return not token[:3].lower() == "xxx"
 
 
 def _severity_for_speaker(speaker: Speaker) -> str:
@@ -120,6 +125,8 @@ def evaluate_pii(speaker: Speaker, normalized: NormalizedTurn) -> PIIResult:
     severity = _severity_for_speaker(speaker)
 
     for match in _PAN_RE.finditer(text):
+        if match.group(0)[:3].lower() == "xxx":
+            continue
         start, end = match.span()
         replacements.append((start, end, "[REDACTED_PAN]"))
         hits.append(
@@ -134,7 +141,7 @@ def evaluate_pii(speaker: Speaker, normalized: NormalizedTurn) -> PIIResult:
 
     for match in _DIGIT_SPAN_RE.finditer(text):
         start, end = match.span()
-        digits = re.sub(r"[\s-]", "", match.group(0))
+        digits = re.sub(r"[\s,-]", "", match.group(0))
         ctx_window = lower[max(0, start - 45) : min(len(lower), end + 20)]
 
         has_aadhaar_kw = bool(_AADHAAR_KW_RE.search(ctx_window))

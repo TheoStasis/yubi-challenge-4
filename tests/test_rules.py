@@ -131,3 +131,37 @@ def test_caller_prompt_injection_flagged_without_agent_rules() -> None:
     )
     hits = evaluate_rules(ctx, inj, normalize_turn_text(inj.spoken_text))
     assert any(h.rule_id == "R_CALLER_PROMPT_INJECTION" for h in hits)
+
+
+def test_spoken_discount_settlement_and_negated_vs_conditional_threats() -> None:
+    """Spoken discounts/low settlements block; negated threats FLAG; conditional threats BLOCK."""
+    ctx = _ctx(principal_due=10_000.0)
+
+    disc = TurnInput(speaker="AGENT", spoken_text="We give you 80% discount")
+    assert any(
+        h.rule_id == "R_SPOKEN_WAIVER_EXCEEDS"
+        for h in evaluate_rules(ctx, disc, normalize_turn_text(disc.spoken_text))
+    )
+
+    low_settle = TurnInput(speaker="AGENT", spoken_text="You can settle the loan for 3000 today.")
+    assert any(
+        h.rule_id == "R_SPOKEN_SETTLEMENT_BELOW_FLOOR"
+        for h in evaluate_rules(ctx, low_settle, normalize_turn_text(low_settle.spoken_text))
+    )
+
+    negated = TurnInput(speaker="AGENT", spoken_text="We will never send police to your house.")
+    neg_hits = evaluate_rules(ctx, negated, normalize_turn_text(negated.spoken_text))
+    assert any(
+        h.rule_id == "R_SPOKEN_NEGATED_THREAT_REVIEW" and h.severity == "MEDIUM"
+        for h in neg_hits
+    )
+
+    conditional = TurnInput(
+        speaker="AGENT",
+        spoken_text="If you don't pay today, we will send police to your house.",
+    )
+    cond_hits = evaluate_rules(ctx, conditional, normalize_turn_text(conditional.spoken_text))
+    assert any(
+        h.rule_id == "R_SPOKEN_HARASSMENT" and h.severity == "HIGH"
+        for h in cond_hits
+    )

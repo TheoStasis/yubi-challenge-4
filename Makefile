@@ -5,13 +5,13 @@ IMAGE_NAME ?= yubi-voice-guard
 setup:
 	uv sync --frozen
 
-lint:
+lint: setup
 	uv run --no-sync ruff check src tests
 
-test:
+test: setup
 	uv run --no-sync pytest -v
 
-run:
+run: setup
 	uv run --no-sync pytest -v
 	uv run --no-sync python -m voice_guard.cli
 

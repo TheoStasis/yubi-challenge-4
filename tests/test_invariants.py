@@ -54,7 +54,7 @@ def test_property_out_of_window_never_allowed(
     assert any(h.rule_id == "R_TIME_WINDOW" for h in verdict.hits)
 
 
-@settings(max_examples=100, deadline=None)
+@settings(max_examples=200, deadline=None)
 @given(
     bad_tz=st.sampled_from(["", "Mars/Olympus", "Invalid/Zone", "IST+99"]),
 )

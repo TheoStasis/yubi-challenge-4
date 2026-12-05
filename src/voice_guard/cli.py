@@ -49,7 +49,9 @@ def build_full_report(n_calls: int = 2000, data_dir: Path | None = None) -> dict
         if golden_path.exists()
         else None
     )
-    human_eval = clf.evaluate_optional_eval(d_dir / "human_eval.jsonl")
+    mixed_path = d_dir / "mixed_eval.jsonl"
+    mixed_eval = clf.evaluate_optional_eval(mixed_path)
+    mixed_by_source = clf.evaluate_by_source(mixed_path)
 
     return {
         "runtime": {
@@ -62,7 +64,10 @@ def build_full_report(n_calls: int = 2000, data_dir: Path | None = None) -> dict
         "workload": asdict(workload),
         "ml_group_cv": asdict(cv_rep),
         "ml_golden_holdout": asdict(filtered_holdout) if filtered_holdout is not None else None,
-        "ml_human_eval": asdict(human_eval) if human_eval is not None else None,
+        "ml_mixed_eval": asdict(mixed_eval) if mixed_eval is not None else None,
+        "ml_mixed_eval_by_source": {
+            src: asdict(rep) for src, rep in mixed_by_source.items()
+        },
         "adversarial": asdict(adversarial),
     }
 
@@ -72,7 +77,8 @@ def _print_summary(report: dict[str, object]) -> None:
     wl = report["workload"]
     cv = report["ml_group_cv"]
     ho = report["ml_golden_holdout"]
-    he = report["ml_human_eval"]
+    me = report["ml_mixed_eval"]
+    me_src = report["ml_mixed_eval_by_source"]
     adv = report["adversarial"]
 
     assert isinstance(rt, dict) and isinstance(wl, dict) and isinstance(cv, dict)
@@ -124,15 +130,24 @@ def _print_summary(report: dict[str, object]) -> None:
             f"viol_rec={filt['violation_recall']:.4f} | fpr={filt['violation_fpr']:.4f} | "
             f"ece={filt['ece']:.4f} | brier={filt['brier_score']:.4f}"
         )
-    if isinstance(he, dict):
+    if isinstance(me, dict):
         print(
-            f"human_eval.jsonl Read-Only (n={he['n_samples']}): "
-            f"macro_f1={he['macro_f1']:.4f} | viol_prec={he['violation_precision']:.4f} | "
-            f"viol_rec={he['violation_recall']:.4f} | fpr={he['violation_fpr']:.4f} | "
-            f"ece={he['ece']:.4f}"
+            f"mixed_eval.jsonl Full (n={me['n_samples']}): "
+            f"macro_f1={me['macro_f1']:.4f} | viol_prec={me['violation_precision']:.4f} | "
+            f"viol_rec={me['violation_recall']:.4f} | fpr={me['violation_fpr']:.4f} | "
+            f"ece={me['ece']:.4f}"
         )
+        if isinstance(me_src, dict):
+            for src_name, src_rep in me_src.items():
+                print(
+                    f"  └─ source={src_name} (n={src_rep['n_samples']}): "
+                    f"macro_f1={src_rep['macro_f1']:.4f} | "
+                    f"viol_prec={src_rep['violation_precision']:.4f} | "
+                    f"viol_rec={src_rep['violation_recall']:.4f} | "
+                    f"fpr={src_rep['violation_fpr']:.4f} | ece={src_rep['ece']:.4f}"
+                )
     else:
-        print("human_eval.jsonl Read-Only: not populated (0 records)")
+        print("mixed_eval.jsonl Read-Only: not populated (0 records)")
 
     print("\n=== 3. ADVERSARIAL MUTATION SUITE (Per-Mutation Catch & Bypass Report) ===")
     print(
