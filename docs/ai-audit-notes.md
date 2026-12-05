@@ -5,3 +5,4 @@ Running log of real bugs, flawed assumptions, and edge cases diagnosed and fixed
 <!-- Format: 3-line notes per issue: Symptom / Root Cause / Fix & Verification -->
 
 - **Phase 0 Docker Build Cache Assumption:** `uv sync --frozen --no-install-project` does not pre-fetch `[build-system]` build dependencies (`hatchling`), causing a subsequent `uv sync --frozen --offline` layer to fail. Fixed by running `uv sync --frozen --no-editable` during `docker build` and enforcing `UV_OFFLINE=1` + `--offline --no-sync` at container runtime.
+- **Phase 1 Partial-Split De-obfuscation Edge Case:** Stripping ZWSP in `"p\u200bo l i c e"` left `"po l i c e"`, which a naive single-letter run regex collapsed to `"po lice"`. Fixed by joining non-stopword 2-letter prefixes onto adjacent spaced-letter runs while preserving stopword boundaries like `"my o t p"` -> `"my otp"`.
