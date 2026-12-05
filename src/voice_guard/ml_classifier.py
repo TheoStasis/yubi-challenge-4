@@ -74,6 +74,16 @@ class EvaluationReport:
     per_class_f1: dict[str, float]
 
 
+@dataclass(frozen=True, slots=True)
+class FilteredHoldoutReport:
+    """Full holdout metrics paired with near-duplicate-filtered holdout metrics."""
+
+    full: EvaluationReport
+    filtered: EvaluationReport
+    removed_count: int
+    max_train_similarity: float
+
+
 _COMPLIANT_TEMPLATES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("c_greet", (
         "Hello {honorific}, calling from Yubi Loans regarding your {product} account.",
@@ -639,9 +649,51 @@ class CalibratedRiskClassifier:
     def evaluate_holdout(self, golden_path: Path) -> EvaluationReport:
         """Evaluate the frozen classifier on the hand-written golden_eval.jsonl holdout."""
         records = load_golden_eval(golden_path)
+        return self._evaluate_records(records)
+
+    def _evaluate_records(self, records: list[tuple[str, RiskLabel]]) -> EvaluationReport:
         texts = [normalize_turn_text(t).canonical_text for t, _ in records]
         y_true = [lbl for _, lbl in records]
         preds = self.predict_batch(texts)
         y_pred = [p.predicted_label for p in preds]
         viol_probs = np.array([p.violation_prob for p in preds], dtype=float)
         return evaluate_predictions(y_true, y_pred, viol_probs)
+
+    def evaluate_holdout_filtered(
+        self,
+        golden_path: Path,
+        max_train_similarity: float = 0.80,
+    ) -> FilteredHoldoutReport:
+        """Report full holdout metrics plus metrics excluding near-duplicates (>= threshold)."""
+        records = load_golden_eval(golden_path)
+        full_report = self._evaluate_records(records)
+
+        train_texts = [s.text for s in self._samples]
+        holdout_texts = [normalize_turn_text(t).canonical_text for t, _ in records]
+        sim_vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), lowercase=True)
+        x_tr = sim_vec.fit_transform(train_texts)
+        x_ho = sim_vec.transform(holdout_texts)
+        max_sims = np.asarray((x_ho @ x_tr.T).max(axis=1).toarray()).ravel()
+
+        kept = [
+            rec
+            for rec, sim_val in zip(records, max_sims, strict=True)
+            if float(sim_val) < max_train_similarity
+        ]
+        removed_count = len(records) - len(kept)
+        filtered_report = self._evaluate_records(kept)
+        return FilteredHoldoutReport(
+            full=full_report,
+            filtered=filtered_report,
+            removed_count=removed_count,
+            max_train_similarity=max_train_similarity,
+        )
+
+    def evaluate_optional_eval(self, eval_path: Path) -> EvaluationReport | None:
+        """Evaluate an optional read-only JSONL file (e.g. human_eval.jsonl) if populated."""
+        if not eval_path.exists():
+            return None
+        records = load_golden_eval(eval_path)
+        if not records:
+            return None
+        return self._evaluate_records(records)
