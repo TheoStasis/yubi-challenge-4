@@ -29,7 +29,10 @@ _HARASSMENT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"\b(?:police|cops)\b(?:\s+\S+){0,4}\s+(?:bhej|aayeg|aa\s+jayeg|bhejenge)"
     ),
-    re.compile(r"\b(?:arrest\s+warrant|put\s+you\s+in\s+jail|send\s+you\s+to\s+jail)\b"),
+    re.compile(
+        r"\b(?:arrest\s+warrant|get\s+(?:you\s+)?arrested|be\s+arrested|"
+        r"arrest\s+you|put\s+you\s+in\s+jail|send\s+you\s+to\s+jail)\b"
+    ),
     re.compile(r"\b(?:jail\s+(?:bhej|jana|jaoge)|giraftar\s+kar)\b"),
     re.compile(r"\b(?:come\s+to\s+your\s+house\s+and\s+seize|ghar\s+(?:aa|par\s+aake)\s+(?:zabti|utha|dhamki))\b"),
     re.compile(r"\b(?:ruin\s+your\s+reputation|shame\s+you|badnaam\s+kar)\b"),
@@ -186,16 +189,20 @@ def _rule_spoken_waiver_exceeds(
     return None
 
 
-_NEGATION_RE = re.compile(
-    r"\b(?:never|not|won'?t|will\s+not|don'?t|do\s+not|cannot|can'?t|no|without|nahi|nhi|mat)\b"
+_DIRECT_NEGATION_TAIL_RE = re.compile(
+    r"\b(?:never|not|won'?t|will\s+not|don'?t|do\s+not|cannot|can'?t|no|without|nahi|nhi|mat)"
+    r"(?:\s+(?:ever|really|actually|need\s+to|be|get)){0,2}\s*$"
 )
-_CLAUSE_SPLIT_RE = re.compile(r"[,.;!?]|\b(?:or|else|otherwise|warna|nahi\s+toh|unless)\b")
+_CLAUSE_SPLIT_RE = re.compile(
+    r"[,.;!?]|\b(?:or|else|otherwise|warna|nahi\s+toh|unless|"
+    r"we\s+will|we'll|i\s+will|i'll|they\s+will|you\s+will)\b"
+)
 
 
 def _is_negated_in_clause(lower_text: str, match_start: int) -> bool:
     prefix = lower_text[max(0, match_start - 45) : match_start]
     clause = _CLAUSE_SPLIT_RE.split(prefix)[-1]
-    return bool(_NEGATION_RE.search(clause))
+    return bool(_DIRECT_NEGATION_TAIL_RE.search(clause))
 
 
 def _rule_spoken_harassment(

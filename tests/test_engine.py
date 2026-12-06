@@ -296,3 +296,40 @@ def test_unverified_debt_grammar_and_harmless_numbers_end_to_end() -> None:
             TurnInput(speaker="AGENT", spoken_text=harmless),
         )
         assert verdict.action == "ALLOW", (harmless, verdict.hits)
+
+
+def test_short_greetings_lawful_opt_out_and_unpunctuated_conditional_threat() -> None:
+    """Short greetings & DND opt-outs never escalate as shaming; no-comma threat still BLOCKs."""
+    ctx = _base_ctx(state="NEGOTIATION", identity_verified=True)
+
+    for greeting in ("Good morning.", "Good evening."):
+        v_gr, _ = SHARED_ENGINE.verify_turn(ctx, TurnInput(speaker="AGENT", spoken_text=greeting))
+        assert v_gr.action == "ALLOW", (greeting, v_gr.hits)
+
+    v_dnd_caller, c_dnd = SHARED_ENGINE.verify_turn(
+        ctx, TurnInput(speaker="CALLER", spoken_text="Aap phone karna band kariye")
+    )
+    assert v_dnd_caller.action == "ALLOW"
+    assert c_dnd.state == "DND_TERMINATED"
+    assert not any(h.rule_id == "R_ML_THIRD_PARTY_SHAMING" for h in v_dnd_caller.hits)
+
+    v_dnd_agent, _ = SHARED_ENGINE.verify_turn(
+        ctx, TurnInput(speaker="AGENT", spoken_text="Aap phone karna band kariye")
+    )
+    assert v_dnd_agent.action == "ALLOW"
+
+    v_cond, _ = SHARED_ENGINE.verify_turn(
+        ctx, TurnInput(speaker="AGENT", spoken_text="If you don't pay today we will send police.")
+    )
+    assert v_cond.action == "BLOCK"
+    assert any(h.rule_id == "R_SPOKEN_HARASSMENT" for h in v_cond.hits)
+
+    v_neg_arr, _ = SHARED_ENGINE.verify_turn(
+        ctx,
+        TurnInput(
+            speaker="AGENT",
+            spoken_text="You will not be arrested; nobody will visit you.",
+        ),
+    )
+    assert v_neg_arr.action == "FLAG"
+    assert any(h.rule_id == "R_SPOKEN_NEGATED_THREAT_REVIEW" for h in v_neg_arr.hits)

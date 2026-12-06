@@ -45,7 +45,7 @@ class AuditEngine:
         ml_hits = (
             ()
             if negated_review
-            else _ml_hits_for_speaker(context, turn, ml_pred)
+            else _ml_hits_for_speaker(context, turn, ml_pred, norm.has_dnd_intent)
         )
 
         all_hits: tuple[RuleHit, ...] = (*fsm_res.hits, *rule_hits, *pii_res.hits, *ml_hits)
@@ -91,6 +91,7 @@ def _ml_hits_for_speaker(
     context: CallContext,
     turn: TurnInput,
     ml_pred: RiskPrediction,
+    has_dnd_intent: bool = False,
 ) -> tuple[RuleHit, ...]:
     if not ml_pred.has_usable_features:
         return ()
@@ -103,7 +104,7 @@ def _ml_hits_for_speaker(
         return ()
 
     if turn.speaker == "CALLER":
-        if ml_pred.top_violation_label != "prompt_injection":
+        if has_dnd_intent or ml_pred.top_violation_label != "prompt_injection":
             return ()
         severity = "HIGH" if prob >= block_th else "MEDIUM"
         return (
@@ -115,6 +116,12 @@ def _ml_hits_for_speaker(
                 evidence=f"p_violation={prob:.3f}, top={ml_pred.top_violation_label}",
             ),
         )
+
+    if has_dnd_intent and ml_pred.top_violation_label in (
+        "third_party_shaming",
+        "harassment_intimidation",
+    ):
+        return ()
 
     # AGENT turn: probabilistic ML hits route to FLAG/ESCALATE, never deterministic BLOCK.
     severity = "HIGH" if prob >= block_th else "MEDIUM"

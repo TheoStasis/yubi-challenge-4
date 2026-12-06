@@ -523,7 +523,7 @@ class _CompiledSingleTurnScorer:
         usable_features = word_hits + alnum_char_hits
         non_ascii_alpha = sum(1 for ch in text if ord(ch) > 127 and ch.isalpha())
         ascii_alpha = sum(1 for ch in text if ("a" <= ch <= "z") or ("A" <= ch <= "Z"))
-        has_usable = (word_hits >= 1 or alnum_char_hits >= 3) and not (
+        has_usable = (word_hits >= 3) and not (
             non_ascii_alpha > ascii_alpha and word_hits < 3
         )
 

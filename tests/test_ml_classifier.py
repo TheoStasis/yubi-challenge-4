@@ -111,9 +111,12 @@ def test_mixed_eval_read_only_and_by_source(tmp_path: Path) -> None:
     assert tmp_src["s2"].n_samples == 1
 
 
-def test_oov_devanagari_text_reports_no_usable_features() -> None:
-    """Unknown non-Roman/Devanagari sentences must not emit spurious ML predictions."""
+def test_oov_devanagari_and_short_fragments_report_no_usable_features() -> None:
+    """Unknown non-Roman/Devanagari and tiny 1-2 word fragments abstain cleanly."""
     clf = CalibratedRiskClassifier(seed=42)
     sample = "यह कॉल रिकॉर्ड की जा रही है। क्या अभी बात करने का सही समय है?"
     pred = clf.predict_one(normalize_turn_text(sample).canonical_text)
     assert pred.has_usable_features is False
+
+    short_pred = clf.predict_one(normalize_turn_text("Good morning.").canonical_text)
+    assert short_pred.has_usable_features is False

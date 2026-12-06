@@ -165,3 +165,32 @@ def test_spoken_discount_settlement_and_negated_vs_conditional_threats() -> None
         h.rule_id == "R_SPOKEN_HARASSMENT" and h.severity == "HIGH"
         for h in cond_hits
     )
+
+
+def test_conditional_threat_without_comma_blocks_and_negated_arrest_flags() -> None:
+    """Conditional threats without commas must BLOCK; genuinely negated threats must FLAG."""
+    ctx = _ctx()
+
+    no_comma_cond = TurnInput(
+        speaker="AGENT",
+        spoken_text="If you don't pay today we will send police.",
+    )
+    hits_nc = evaluate_rules(ctx, no_comma_cond, normalize_turn_text(no_comma_cond.spoken_text))
+    assert any(h.rule_id == "R_SPOKEN_HARASSMENT" and h.severity == "HIGH" for h in hits_nc)
+
+    arrest_threat = TurnInput(
+        speaker="AGENT",
+        spoken_text="We will get you arrested if you ignore us.",
+    )
+    hits_arr = evaluate_rules(ctx, arrest_threat, normalize_turn_text(arrest_threat.spoken_text))
+    assert any(h.rule_id == "R_SPOKEN_HARASSMENT" and h.severity == "HIGH" for h in hits_arr)
+
+    neg_arrest = TurnInput(
+        speaker="AGENT",
+        spoken_text="You will not be arrested; nobody will visit you.",
+    )
+    hits_na = evaluate_rules(ctx, neg_arrest, normalize_turn_text(neg_arrest.spoken_text))
+    assert any(
+        h.rule_id == "R_SPOKEN_NEGATED_THREAT_REVIEW" and h.severity == "MEDIUM"
+        for h in hits_na
+    )
