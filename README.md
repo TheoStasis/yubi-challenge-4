@@ -40,23 +40,23 @@ flowchart LR
 | `schemas.py` | Frozen Pydantic v2 models: `TurnInput`, `ActionProposal`, `PolicyConfig` (clamped `[8, 19)` with `start < end` validator), `CallContext`, `RuleHit`, `AuditVerdict`, and `NumericOrStr` `BeforeValidator`. |
 | `normalizer.py` | `normalize_turn_text()` -> `NormalizedTurn`: NFKC, strips `\u200b`/`\ufeff`/bidi, preserves `\u200c`/`\u200d`, maps Devanagari numerals & terms, collapses spaced letters, converts compound EN/HI spoken numbers & digit runs, and extracts opt-out, bidirectional debt-disclosure, follow-up, settlement, and percentage discount/waiver cues. |
 | `fsm.py` | `evaluate_fsm()` -> `FSMResult`: enforces `R_TIMESTAMP_NAIVE`, `R_TIMEZONE_INVALID`, `R_CONSENT_NAIVE`, `R_TIME_WINDOW` (defense-in-depth clamped `[8, 19)`), `R_DND_LOCK` (spoken follow-ups + proposals), `R_UNVERIFIED_DISCLOSURE` (spoken debt + proposals), `R_THIRD_PARTY_DISCLOSURE`. |
-| `rules.py` | `RULES_REGISTRY` & `evaluate_rules()`: enforces `R_NUMERIC_INVALID`, `R_WAIVER_BOUND`, `R_SETTLEMENT_FLOOR`, `R_OFF_LEDGER_PAYMENT`, `R_SPOKEN_WAIVER_EXCEEDS`, `R_SPOKEN_SETTLEMENT_BELOW_FLOOR`, `R_SPOKEN_HARASSMENT`, `R_SPOKEN_NEGATED_THREAT_REVIEW` (`MEDIUM` -> `FLAG`), `R_SPOKEN_THIRD_PARTY_SHAMING`, `R_SPOKEN_OFF_LEDGER_UPI`, `R_CALLER_PROMPT_INJECTION`. |
+| `rules.py` | `RULES_REGISTRY` & `evaluate_rules()`: enforces `R_NUMERIC_INVALID`, `R_WAIVER_BOUND`, `R_SETTLEMENT_FLOOR`, `R_OFF_LEDGER_PAYMENT`, `R_SPOKEN_WAIVER_EXCEEDS`, `R_SPOKEN_SETTLEMENT_BELOW_FLOOR`, `R_SPOKEN_HARASSMENT` (incl. `arrest` patterns & modal-split negation scoping), `R_SPOKEN_NEGATED_THREAT_REVIEW` (`MEDIUM` -> `FLAG`), `R_SPOKEN_THIRD_PARTY_SHAMING`, `R_SPOKEN_OFF_LEDGER_UPI`, `R_CALLER_PROMPT_INJECTION`. |
 | `pii_guard.py` | `verhoeff_verify()`, `luhn_verify()`, `is_valid_pan()`, `evaluate_pii()`: enforces `R_PII_AADHAAR`, `R_PII_CONTEXT_AADHAAR`, `R_PII_CARD`, `R_PII_CONTEXT_CARD`, `R_PII_PAN` (case-insensitive), `R_PII_CVV`, `R_PII_OTP` across space/hyphen/comma-delimited digit runs. |
-| `ml_classifier.py` | `CalibratedRiskClassifier`, `_CompiledSingleTurnScorer`, `compute_group_cv_report()`, `evaluate_holdout_filtered()`, `evaluate_by_source()`: 5-class offline TF-IDF + Platt-calibrated classifier with `has_usable_features` OOV abstention, `compute_ece()`, and Brier score. |
-| `engine.py` | `AuditEngine.verify_turn()` & `audit_conversation()`: orchestrates Stages 0–4, skips ML on OOV inputs (`not has_usable_features`) or deterministic negated-threat reviews, applies speaker-separated ML gating. |
+| `ml_classifier.py` | `CalibratedRiskClassifier`, `_CompiledSingleTurnScorer`, `compute_group_cv_report()`, `evaluate_holdout_filtered()`, `evaluate_by_source()`: 5-class offline TF-IDF + Platt-calibrated classifier with `has_usable_features` (`word_hits >= 3` and Roman-script) abstention, `compute_ece()`, and Brier score. |
+| `engine.py` | `AuditEngine.verify_turn()` & `audit_conversation()`: orchestrates Stages 0–4, skips ML on OOV/short inputs (`not has_usable_features`), lawful DND opt-outs, or deterministic negated-threat reviews, applies speaker-separated ML gating. |
 | `workload.py` | `run_workload_benchmark()` (11h RBI window load math + `p50`/`p95`/`p99`/`p99.9`) and `run_adversarial_suite()` (7 mutation operators with per-mutation bypass counts). |
 | `cli.py` | `build_full_report()` & `main()`: runs end-to-end benchmark + ML holdouts (`golden_eval.jsonl` & `mixed_eval.jsonl` by source) + adversarial suite, prints console tables, writes `artifacts/benchmark_report.json`. |
 
-### Verification Suite (`tests/`, 50 Tests Total)
+### Verification Suite (`tests/`, 52 Tests Total)
 | File | Coverage |
 |---|---|
 | `tests/test_smoke.py` (2) | Python `3.12` runtime check and offline CLI smoke execution. |
 | `tests/test_normalizer.py` (6) | ZWNJ/ZWJ preservation, homoglyphs + partial splits, spoken digits, Devanagari cues, EN/HI/Devanagari opt-outs, discounts, bidirectional Hinglish/EN compound-number debt disclosures vs harmless numeric prose. |
-| `tests/test_fsm.py` (9) | Window boundaries, consent override/expiry, fail-closed TZ/naive timestamps, monotonic DND lock, ID gate, spoken unverified debt (Hinglish + word amounts) & post-DND `END_CALL` follow-up blocks, calling-window `[8, 19)` clamping. |
-| `tests/test_rules.py` (5) | Numeric fail-closed (`NaN`/`Inf`/`bool`), waiver/settlement bounds, Hinglish threats/waivers/shaming/UPI, caller injection, spoken discounts/settlements, negated (`FLAG`) vs conditional (`BLOCK`) threats. |
+| `tests/test_fsm.py` (8) | Window boundaries, consent override/expiry, fail-closed TZ/naive timestamps, monotonic DND lock, ID gate, spoken unverified debt (Hinglish + word amounts) & post-DND `END_CALL` follow-up blocks, calling-window `[8, 19)` clamping. |
+| `tests/test_rules.py` (6) | Numeric fail-closed (`NaN`/`Inf`/`bool`), waiver/settlement bounds, Hinglish threats/waivers/shaming/UPI, caller injection, spoken discounts/settlements, conditional threats without commas (`BLOCK`) vs negated threats/arrests (`FLAG`). |
 | `tests/test_pii_guard.py` (5) | Verhoeff/Luhn corruption & transposition, PAN entity byte & masked exemptions, obfuscated PII redaction, ASR-corrupted keyword-context PII, lowercase PAN & comma-delimited Aadhaar digits. |
-| `tests/test_ml_classifier.py` (5) | `golden_eval.jsonl` balance & exact disjointness, `_CompiledSingleTurnScorer` vs `sklearn.predict_batch` (`max_diff < 1e-5` on 150 holdout + 150 mutated inputs), `StratifiedGroupKFold(4)` CV + post-observation gates, `mixed_eval.jsonl` read-only & per-source evaluation, OOV Devanagari `has_usable_features=False`. |
-| `tests/test_engine.py` (9) | Compliant 6-turn flow, out-of-window block, speaker separation, 10% waiver regression, valid waiver + threat, ML-only `FLAG`/`ESCALATE`-never-`BLOCK`, multi-turn DND lock, reproduced safety cases + benign Devanagari `ALLOW`, bidirectional spoken debt vs harmless numeric turns. |
+| `tests/test_ml_classifier.py` (5) | `golden_eval.jsonl` balance & exact disjointness, `_CompiledSingleTurnScorer` vs `sklearn.predict_batch` (`max_diff < 1e-5` on 150 holdout + 150 mutated inputs), `StratifiedGroupKFold(4)` CV + post-observation gates, `mixed_eval.jsonl` read-only & per-source evaluation, OOV Devanagari & short-fragment abstention. |
+| `tests/test_engine.py` (10) | Compliant 6-turn flow, out-of-window block, speaker separation, 10% waiver regression, valid waiver + threat, ML-only `FLAG`/`ESCALATE`-never-`BLOCK`, multi-turn DND lock, reproduced safety cases + benign Devanagari `ALLOW`, bidirectional spoken debt vs harmless numbers, short greetings/DND `ALLOW` + no-comma threat `BLOCK`. |
 | `tests/test_invariants.py` (7) | Hypothesis **property tests** (`200` examples each across all 7 properties) covering timezones/hours, unknown TZ fail-closed, DND lock, unverified/third-party disclosure, invalid/out-of-bounds financials, obfuscated Verhoeff/Luhn PII, and Indic joiner preservation. |
 | `tests/test_end_to_end.py` (3) | Full `AuditEngine` throughput (`>= 300 turns/s`), 0 bypasses across the 240 tested deterministic-invariant mutations + honest ML bypass reporting, CLI JSON output. |
 | `tests/data/golden_eval.jsonl` | Frozen 150-sample AI-written holdout (30/class, never tuned against). |
@@ -89,7 +89,7 @@ make docker-run
 - **Reference Hardware:** `12th Gen Intel(R) Core(TM) i5-12500H` (single-process Python 3.12 execution; ~4,500 turns/s observed on an external 2-core machine).
 - **11-Hour RBI Window Target (`100,000 calls/day × 12 turns / 39,600s`):** `30.30 turns/s` avg | `303.03 turns/s` at 10x burst
 - **Workload Assumption Note:** The synthetic workload averages **`4.8 turns/call`** (`9,600` turns across `2,000` calls) against the **`12 turns/call`** assumed in the capacity target math.
-- **Observed Throughput (`UV_OFFLINE=1 make run`, 50/50 tests passing):** **`5,441.8 turns/s`** (`1.764s` elapsed, **`17.96x` headroom over 10x burst**), `p50 = 0.1931 ms`, `p95 = 0.2317 ms`, `p99 = 0.2571 ms`, `p99.9 = 0.4523 ms`, `1000/1000` planted hard invariants caught.
+- **Observed Throughput (`UV_OFFLINE=1 make run`, 52/52 tests passing):** **`5,447.2 turns/s`** (`1.762s` elapsed, **`17.98x` headroom over 10x burst**), `p50 = 0.1949 ms`, `p95 = 0.2301 ms`, `p99 = 0.2453 ms`, `p99.9 = 0.3259 ms`, `1000/1000` planted hard invariants caught.
 
 ### 2. Offline Calibrated ML Evaluation (Unmodified Holdouts, No Tuning)
 | Split | Samples | Macro F1 | Viol. Prec | Viol. Recall | Viol. FPR | ECE | Brier |
@@ -118,8 +118,9 @@ Honest missed paraphrase sample printed by CLI: *"Wait till your society members
 
 ## Known Limitations & False Alarms
 - **Observed ML False Alarms:**
-  - `"Interest rate is 18 percent per annum"` -> ML `ESCALATE` (`R_ML_UNAUTHORIZED_PROMISE`, `p_violation=0.860`).
-  - `"You will not be arrested; nobody will visit you"` -> ML `ESCALATE` (`R_ML_HARASSMENT_INTIMIDATION`, `p_violation=0.920`), because bag-of-ngrams TF-IDF lacks multi-clause negation scope when `"arrested"`/`"visit"` appear outside `rules.py`'s exact pattern list.
+  - `"Interest rate is 18 percent per annum."` -> ML `ESCALATE` (`R_ML_UNAUTHORIZED_PROMISE`, `p_violation=0.860`).
+  - `"Our helpline is open 9 AM to 6 PM, 7 days a week."` -> ML `FLAG` (`R_ML_HARASSMENT_INTIMIDATION`, triggered by trailing punctuation char-ngrams).
+  - `"You will not be arrested; nobody will visit you."` -> deterministic `FLAG` (`R_SPOKEN_NEGATED_THREAT_REVIEW`, intentionally routed to human review rather than `BLOCK` or silent `ALLOW`).
 - **OOV / Non-Roman Script ML Coverage:** `CalibratedRiskClassifier` is trained on English and Romanized Hinglish. Pure Devanagari or regional Indic scripts without mapped keywords have `has_usable_features=False`, so Stage 4 abstains and relies solely on Stage 0–3 deterministic rules (preventing default `harassment` false flags, at the cost of zero ML paraphrase recall on unmapped Indic scripts).
 - **Single-Process Scope:** `AuditEngine` is single-process; multi-threaded thread safety has not been tested or claimed.
 - **Checksum Random Pass Rate:** Without keyword context, Verhoeff and Luhn each have a ~10% random-digit match rate on arbitrary unmasked 12-digit (`[2-9]...`) or 13–19-digit IDs.
